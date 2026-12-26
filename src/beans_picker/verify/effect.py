@@ -91,18 +91,29 @@ def expected_text(kind: ActionKind, was: str, text: str) -> Callable[[str], bool
         case "append":
             return lambda now: now == was + text
         case "type_into":
-            return lambda now: _inserted_once(utf16_units(was), utf16_units(text), utf16_units(now))
+            original, insertion = _unit_string(was), _unit_string(text)
+            return lambda now: _inserted_once(original, insertion, _unit_string(now))
         case _:
             return None
 
 
-def _inserted_once(was: bytes, text: bytes, now: bytes) -> bool:
+def _unit_string(value: str) -> str:
+    """One character per UTF-16 unit, so find() can only match at unit boundaries."""
+    return "".join(map(chr, memoryview(utf16_units(value)).cast("H")))
+
+
+def _inserted_once(was: str, text: str, now: str) -> bool:
     if len(now) != len(was) + len(text):
         return False
-    for i in range(0, len(was) + 1, 2):
-        if now.startswith(was[:i]) and now.startswith(text, i) and now[i + len(text) :] == was[i:]:
-            return True
-    return False
+    # A valid split must leave both the prefix and the shifted suffix unchanged.
+    # Repeated text can give several possible splits. Search that interval once.
+    latest = 0
+    while latest < len(was) and was[latest] == now[latest]:
+        latest += 1
+    earliest = len(was)
+    while earliest and was[earliest - 1] == now[earliest - 1 + len(text)]:
+        earliest -= 1
+    return earliest <= latest and now.find(text, earliest, latest + len(text)) != -1
 
 
 def _verify_text(c: ActionCandidate, before: Snapshot, after: Snapshot, moved: bool) -> EffectVerdict:
