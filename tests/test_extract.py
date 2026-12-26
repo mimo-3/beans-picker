@@ -209,8 +209,9 @@ async def test_extract_never_falls_back_to_jev_for_a_stale_or_targetless_id(tmp_
             c for c in seen["candidates"] if c["kind"] == kind and (kind != "key" or c["does"] == "press Return")
         )
         result = await extract_tool(session, {"pid": 1, "candidateId": candidate["id"], "instruction": "total"})
+        assert list(result) == ["status", "window", "message"]
         assert result["status"] == "not_found"
-        assert "element" not in result
+        assert result["message"] == "no readable control for this candidateId; call observe for current ids"
     assert session.jev_calls == 0
     assert session.calls == []
 
