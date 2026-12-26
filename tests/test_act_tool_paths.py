@@ -512,6 +512,7 @@ async def test_web_retry_stops_when_the_field_is_no_longer_available(tmp_path: P
     out = await act_tool(session, {"pid": 1, "instruction": "seats", "candidateId": action.id, "text": "9"})
     assert session.fake_driver.tools == ["press_key", "press_key", "type_text"]
     assert (out["status"], out["code"]) == ("failed", "target_gone")
+    assert out["message"] == "the web field is no longer available; observe again"
 
 
 async def test_web_retry_uses_the_new_token_for_every_key(tmp_path: Path) -> None:
