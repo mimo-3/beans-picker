@@ -18,7 +18,7 @@ The server itself never calls a generative model (no `claude -p`, no LLM API).
 |---|---|---|
 | `observe` | `app` \| `pid`, `windowId?`, `instruction?`, `limit?` | Lists the window's candidate actions (`id`, `kind`, what it does). With `instruction`, Jev ranks them and each comes with its probability `p`. |
 | `act` | `app` \| `pid`, `windowId?`, `instruction`, `text?`, `candidateId?`, `dragTo?`, `allowDestructive?`, `modifiers?`, `then?` | Performs one action and checks its effect, then each step in `then` (same fields, up to 12) the same way, stopping at the first that is not `done` or `unverified`; each step's result is in `steps`. Jev picks the action for `instruction`, unless `candidateId` is given. `text` is entered exactly as given. `modifiers` (`shift`, `cmd`, `option`, `ctrl`) are held during a click or toggle, as a pixel click on a control visible on the window. `dragTo` drags the source `candidateId` to another control or by a pixel offset. |
-| `extract` | `app` \| `pid`, `windowId?`, `instruction` | Returns the text or value of the element Jev picks, exactly as read. A table or list with no value of its own comes back as `rows` (each row's texts), any other container as `text`. Its `status` is `done`, `ambiguous` (the shortlist comes back with each element's value) or `not_found`. |
+| `extract` | `app` \| `pid`, `windowId?`, `instruction` or `candidateId` | Reads an element's text or value without performing an action. With `candidateId`, it looks up that control locally from a fresh snapshot without Jev. With `instruction`, Jev picks the element. A table or list with no value of its own returns `rows`, and any other container returns `text`. Its `status` is `done`, `ambiguous` with a shortlist of candidate values, or `not_found`. |
 | `screenshot` | `scope?`, `pid?`, `windowId?`, `out?`, `includeImage?` | Captures an exact window (default) or the primary screen (`scope: "screen"`). Returns PNG image content by default; optionally saves to absolute `out.png`. |
 | `record_start` / `record_stop` | start: `pid`, `windowId`, `out`; stop: `{}` | Records an existing window using the CLI's winrec helper (macOS 15+). Start waits for readiness. Stop returns the finalized `path`, `bytes` and actual media `durationSeconds`. |
 | `clipboard_read` / `clipboard_write` | read: `{}`; write: `text` or `imagePath` | Reads text/types; writes text with exact readback or an absolute image file with type readback (`unverified` for pixels). |
@@ -205,11 +205,13 @@ A call that cannot run at all returns `isError` with `{"status": "failed", "code
 
 Each result also carries the action that ran (`action`, with the cua-driver route) and a summary of what changed on the window (`change`). When the action brought up something new (a dialog, a menu, another page), the result carries the window's `screenText` and, in `newCandidates`, the new controls with their ids (as many as a plain `observe` lists; `newTotal` counts them when there are more), so the next step needs no `observe`. After a click, act takes snapshots until two in a row offer the same controls (a few at most), so a page that is still loading is reported as it lands.
 
+To extract by id, pass the same `pid`, `windowId` and a current control `candidateId` from `observe`, as in `extract({"pid": 123, "windowId": 456, "candidateId": "c123456789abc"})`. When both `candidateId` and `instruction` are given, `candidateId` takes precedence. Pass only `candidateId` without `instruction` so older versions do not send window data to Jev. This path omits `p` and `jev`, and it returns `not_found` without falling back to Jev when the id is missing, names a key without a target, or points to a control with no readable content. The returned value is exact only when `exact` is `true`.
+
 Candidate ids are derived from a control's stable identity (role, identifier, label and ancestors), not from the snapshot's element index, so an id from `observe` still works after the window changes, as long as its identity is unique. Look-alike controls with no named container between them (the Edit button of each section, the menu button of each row of a web list) take the nearest heading, or the nearest text no other look-alike shares, as part of their identity. Unnamed square buttons in a row of three or more on a web page (a colour picker) are described by the colour they show, read from a capture of the window (`click Button showing purple #8B5CF6`). Controls that still cannot be told apart use token-bound ids; after their tokens change, observe again rather than retrying an old id.
 
 ## Install
 
-Requirements: macOS, Python 3.12+, [cua-driver](https://github.com/trycua/cua) at `~/.local/bin/cua-driver` with its Accessibility and Screen Recording permissions, a Jev API key, and Xcode Command Line Tools (`clang`) for the two small native helpers, which are compiled on first use into `~/Library/Caches/beans-picker`.
+Requirements: macOS, Python 3.12+, [cua-driver](https://github.com/trycua/cua) at `~/.local/bin/cua-driver` with its Accessibility and Screen Recording permissions, a Jev API key for instruction-based selection, and Xcode Command Line Tools (`clang`) for the two small native helpers, which are compiled on first use into `~/Library/Caches/beans-picker`.
 
 ```sh
 uv tool install beans-picker
@@ -247,7 +249,7 @@ The agent skill in `skills/beans-picker` tells a model how to use these tools we
 
 | variable | meaning |
 |---|---|
-| `JEV_API_KEY` | Required for `observe` with an instruction, `act` without `candidateId`, and `extract`. `TYPESAFE_API_KEY` is used when it is not set or empty. |
+| `JEV_API_KEY` | Required for `observe` with an instruction, and for `act` or `extract` without `candidateId`. `TYPESAFE_API_KEY` is used when it is not set or empty. |
 | `BEANS_PICKER_MODEL` | The Jev model (default `jev-latest`). |
 | `CUA_DRIVER_BIN` | Path to cua-driver (default `~/.local/bin/cua-driver`; a leading `~` is expanded). |
 | `CUA_DRIVER_TIMEOUT` | Seconds to wait for cua-driver to start, and for its answer to each call (default 120). |

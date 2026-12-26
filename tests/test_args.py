@@ -149,3 +149,10 @@ def test_typed_arguments_keep_only_what_was_given() -> None:
         "modifiers": ["shift", "cmd"],
         "then": [{"instruction": "next", "text": "t"}],
     }
+
+
+def test_extract_accepts_a_candidate_in_place_of_an_instruction() -> None:
+    checked, errors = check_arguments("extract", {"pid": 1, "candidateId": "c123"})
+    assert not errors
+    assert extract_args(checked) == {"pid": 1, "candidateId": "c123"}
+    assert issues("extract", {"candidateId": 123}) == ["Invalid input: expected string, received number at candidateId"]

@@ -71,7 +71,7 @@ INSTRUCTIONS: Final = "\n".join(
         "(irreversible: repeat with allowDestructive) | not_found | failed.",
         "  When a step brings up something new (a menu, a dialog, another page), the result carries its screenText "
         "and newCandidates with their ids: act on those directly instead of observing again.",
-        "- extract: returns the text or value of the element Jev picks, exactly as read; a table or list comes back "
+        "- extract: reads a control by candidateId without Jev, or asks Jev to pick by instruction. Tables come back "
         "row by row. When BEANS_PICKER_RAW_DRIVER is enabled, driver forwards raw background app-control calls "
         "without Jev, effect verification or destructive confirmation. It uses an app-control allowlist; input "
         "calls require an integer pid and an activation watch. Raw launch_app and page arguments cdp_port/bundle_id "
@@ -86,7 +86,7 @@ INSTRUCTIONS: Final = "\n".join(
         'context menu" candidate; its items are then pressed like any other.',
         "Keys (Return, Escape, Tab, Space, the arrows) go to the focused control: a keyboard drag is focus the "
         "handle, Space, arrows, Space.",
-        "Speed: observe without an instruction and act with a candidateId make no Jev call. Name the step with an "
+        "Speed: observe without an instruction and act or extract with a candidateId skip Jev. Name the step with an "
         "instruction when the id is not in hand or several controls look alike.",
         "Fewest replies: observe once, then put every step you can already name in one act with `then`; a step "
         "whose control appears only after an earlier one takes an instruction and no candidateId. A done step is "
@@ -107,8 +107,8 @@ DESCRIPTIONS: Final[Mapping[str, str]] = MappingProxyType(
         "destructive controls under either actual endpoint require allowDestructive for both destination forms. "
         "Verify window-relative movement or state changes after a 0.3-second quiet interval within four settling "
         "snapshots; snapbacks are no_effect, unsettled results are unverified.",
-        "extract": "Return the text or value of the element Jev picks for `instruction` (e.g. 'the result shown on "
-        "the display'), exactly as read from accessibility. A table or list is returned as `rows`.",
+        "extract": "Read a control by `candidateId` from observe without Jev, or let Jev pick an element by "
+        "`instruction`. An id always takes priority and never falls back to Jev. Tables and lists return `rows`.",
         "driver": "Forward one raw cua-driver app-control call. Opt-in via BEANS_PICKER_RAW_DRIVER; background "
         "by preference. Does not call Jev, verify effects or ask for destructive confirmation. Allowlist: click, "
         "double_click, "

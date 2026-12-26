@@ -7,6 +7,8 @@ from beans_picker.observe.snapshot import build_snapshot
 from beans_picker.observe.types import Snapshot, UINode
 from beans_picker.tools.args import ExtractArgs
 from beans_picker.tools.extract import content_of, describe_element, elements_of, extract_tool, extracted
+from beans_picker.tools.observe import observe_tool
+from tests.test_act import text_window
 from tests.test_state import el, node, snap
 from tests.tool_fakes import FakeSession, jev_picking
 
@@ -184,3 +186,42 @@ def test_a_node_is_described_by_name_identifier_value_and_help() -> None:
         "exact": True,
     }
     assert extracted(s, elements[1], 0.5, 300) == {"role": "AXButton", "p": 0.5, "label": "Go", "identifier": "_NS:12"}
+
+
+async def test_extract_reads_the_current_field_by_id_without_jev(tmp_path: Path) -> None:
+    value = "  " + "🍵" * 80 + "\n"
+    session = FakeSession([text_window("old"), text_window(value)], cache=tmp_path)
+    seen = await observe_tool(session, {"pid": 1})
+    field = next(c for c in seen["candidates"] if c["kind"] == "set_value")
+    result = await extract_tool(session, {"pid": 1, "candidateId": field["id"]})
+    assert list(result) == ["status", "window", "element"]
+    assert result["status"] == "done"
+    assert result["element"] == {"role": "AXTextField", "label": "Seats", "value": value, "exact": True}
+    assert session.jev_calls == 0
+    assert session.calls == []
+
+
+async def test_extract_never_falls_back_to_jev_for_a_stale_or_targetless_id(tmp_path: Path) -> None:
+    session = FakeSession([text_window("old"), page()], cache=tmp_path)
+    seen = await observe_tool(session, {"pid": 1})
+    for kind in ("set_value", "key"):
+        candidate = next(
+            c for c in seen["candidates"] if c["kind"] == kind and (kind != "key" or c["does"] == "press Return")
+        )
+        result = await extract_tool(session, {"pid": 1, "candidateId": candidate["id"], "instruction": "total"})
+        assert list(result) == ["status", "window", "message"]
+        assert result["status"] == "not_found"
+        assert result["message"] == "no readable control for this candidateId; call observe for current ids"
+    assert session.jev_calls == 0
+    assert session.calls == []
+
+
+async def test_extract_distinguishes_an_empty_value_from_no_readable_text(tmp_path: Path) -> None:
+    window = snap([node(1, "AXTextField", raw_value=""), node(2, "AXTextField")])
+    session = FakeSession([window], cache=tmp_path)
+    seen = await observe_tool(session, {"pid": 1})
+    empty, unreadable = [c["id"] for c in seen["candidates"] if c["kind"] == "set_value"]
+    result = await extract_tool(session, {"pid": 1, "candidateId": empty, "instruction": "read this"})
+    assert result["element"] == {"role": "AXTextField", "value": ""}
+    assert (await extract_tool(session, {"pid": 1, "candidateId": unreadable}))["status"] == "not_found"
+    assert session.jev_calls == 0

@@ -208,12 +208,13 @@
       "name": "act"
     },
     {
-      "description": "Return the text or value of the element Jev picks for `instruction` (e.g. 'the result shown on the display'), exactly as read from accessibility. A table or list is returned as `rows`.",
+      "description": "Read a control by `candidateId` from observe without Jev, or let Jev pick an element by `instruction`. An id always takes priority and never falls back to Jev. Tables and lists return `rows`.",
       "execution": {
         "taskSupport": "forbidden"
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
         "properties": {
           "app": {
             "description": "App name (\"Calculator\") or bundle id. Launched in the background if not running.",
@@ -233,12 +234,24 @@
           },
           "instruction": {
             "type": "string"
+          },
+          "candidateId": {
+            "type": "string",
+            "description": "Read this control from observe without Jev. Takes precedence over instruction."
           }
         },
-        "required": [
-          "instruction"
-        ],
-        "type": "object"
+        "anyOf": [
+          {
+            "required": [
+              "instruction"
+            ]
+          },
+          {
+            "required": [
+              "candidateId"
+            ]
+          }
+        ]
       },
       "name": "extract"
     },

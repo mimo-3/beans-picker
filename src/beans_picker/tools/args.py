@@ -112,7 +112,19 @@ INPUT_SCHEMAS: Final[Mapping[str, JsonObject]] = MappingProxyType(
             },
             ["instruction"],
         ),
-        "extract": _object({**_target(), "instruction": {"type": "string"}}, ["instruction"]),
+        "extract": {
+            **_object(
+                {
+                    **_target(),
+                    "instruction": {"type": "string"},
+                    "candidateId": {
+                        "type": "string",
+                        "description": "Read this control from observe without Jev. Takes precedence over instruction.",
+                    },
+                }
+            ),
+            "anyOf": [{"required": ["instruction"]}, {"required": ["candidateId"]}],
+        },
         "driver": _object(
             {"tool": {"type": "string"}, "arguments": {"type": "object", "additionalProperties": True}},
             ["tool", "arguments"],
@@ -158,8 +170,9 @@ class ActArgs(TargetArgs, Step, total=False):
     then: list[Step]
 
 
-class ExtractArgs(TargetArgs):
+class ExtractArgs(TargetArgs, total=False):
     instruction: str
+    candidateId: str
 
 
 class DriverArgs(TypedDict):
@@ -318,7 +331,11 @@ def check_arguments(tool: str, arguments: Mapping[str, JsonValue] | None) -> tup
     issues: list[Issue] = []
     if arguments is None:
         return {}, [Issue("Invalid input: expected object, received nothing", "")]
-    return _object_value(schema, dict(arguments), "", issues), issues
+    checked = _object_value(schema, dict(arguments), "", issues)
+    # Preserve the original missing-instruction error for calls with neither selector.
+    if tool == "extract" and "instruction" not in arguments and "candidateId" not in arguments:
+        issues.append(_invalid_type({"type": "string"}, None, "instruction", missing=True))
+    return checked, issues
 
 
 def validation_text(tool: str, issues: Sequence[Issue]) -> str:
@@ -396,8 +413,12 @@ def act_args(a: JsonObject) -> ActArgs:
 
 
 def extract_args(a: JsonObject) -> ExtractArgs:
-    out: ExtractArgs = {"instruction": _str(a, "instruction") or ""}
+    out: ExtractArgs = {}
     _put_target(a, out)
+    if (instruction := _str(a, "instruction")) is not None:
+        out["instruction"] = instruction
+    if (candidate_id := _str(a, "candidateId")) is not None:
+        out["candidateId"] = candidate_id
     return out
 
 
