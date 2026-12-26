@@ -1,4 +1,4 @@
-"""extract: the element Jev picks for the instruction, returned with its text exactly as read."""
+"""extract: a control by candidate id or an element picked by Jev, returned with its text exactly as read."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from typing import Final, Literal, NotRequired, TypedDict
 
 from beans_picker._json import JsonObject, JsonValue
 from beans_picker._numbers import fixed, round3
+from beans_picker.candidates.build import BuildOptions, build_candidates
 from beans_picker.jev.client import JevUsageOut
 from beans_picker.jev.questions import element_question
 from beans_picker.jev.rank import Ambiguous, NotFound, Pick, RankSpec, gate, rank
@@ -72,8 +73,21 @@ class ExtractOutput(TypedDict):
 async def extract_tool(session: ToolSession, args: ExtractArgs) -> ExtractOutput:
     t = await session.target(args)
     snap = await session.snapshot(t)
-    elements = elements_of(snap)
     window = show_window(snap)
+    if "candidateId" in args:
+        opts = BuildOptions(list_text_kinds=True, learned=session.menu_keys.table_for(t.pid))
+        matches = [c for c in build_candidates(snap, opts) if c.id == args["candidateId"]]
+        target = matches[0].target if len(matches) == 1 else None
+        if target is not None:
+            element = extracted(snap, NodeElement(target), None, CONTENT_LIMIT)
+            if any(key in element for key in ("label", "value", "text", "rows")):
+                return {"status": "done", "window": window, "element": element}
+        return {
+            "status": "not_found",
+            "window": window,
+            "message": "no readable control for this candidateId; call observe for current ids",
+        }
+    elements = elements_of(snap)
     if not elements:
         return {"status": "not_found", "window": window, "message": "the window shows no text"}
     jev = session.jev()
@@ -157,13 +171,17 @@ def describe_element(snap: Snapshot, e: Element) -> JsonObject:
     return d
 
 
-def extracted(snap: Snapshot, e: Element, p: float, limit: int) -> Extracted:
+def extracted(snap: Snapshot, e: Element, p: float | None, limit: int) -> Extracted:
     """The element as returned to the caller, its content cut to `limit` rows or texts."""
-    rounded = round3(p)
     if isinstance(e, TextElement):
-        return {"role": e.text.role, "value": e.text.raw, "p": rounded}
+        out: Extracted = {"role": e.text.role, "value": e.text.raw}
+        if p is not None:
+            out["p"] = round3(p)
+        return out
     n = e.node
-    out: Extracted = {"role": n.role, "p": rounded}
+    out = {"role": n.role}
+    if p is not None:
+        out["p"] = round3(p)
     if n.raw_label:
         out["label"] = n.raw_label
     if n.identifier:
