@@ -2,9 +2,10 @@
 
 ## What leaves your machine
 
-beans-picker's Jev requests occur when a step needs Jev: `observe` with an `instruction`,
-`act` without a `candidateId`, and `extract`. `observe` without an instruction and `act` with a
-`candidateId` make no Jev request. Browser actions can still cause the targeted application to
+beans-picker sends a Jev request for `observe` with an `instruction`, `act` without a `candidateId`, and
+`extract` without a `candidateId`. `observe` without an `instruction` and `act` or `extract` with a
+`candidateId` make no Jev request.
+Browser actions can still cause the targeted application to
 send network requests. `browser_upload` grants that exact page access to the caller's named local
 files; its input/change handlers may immediately transmit them. `browser_download` may trigger an
 authenticated browser request. Only use those tools for pages and files the caller has authorized.
