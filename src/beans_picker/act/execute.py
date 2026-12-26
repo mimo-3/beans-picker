@@ -131,6 +131,18 @@ SAME_PID_KEYBOARD_AMBIGUITY: Final = "same_pid_keyboard_ambiguity"
 """cua-driver cannot prove that process-scoped key events reach the given window (the app has several)."""
 
 
+def _resolve(snap: Snapshot, target: UINode) -> UINode | None:
+    matches = [n for n in snap.nodes if n.key == target.key and n.enabled]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _resolve_web_field(snap: Snapshot, target: UINode) -> UINode | None:
+    field = _resolve(snap, target)
+    if field is None or not field.token or not in_web_area(snap, field):
+        return None
+    return field
+
+
 class Executor:
     """Carries out candidates on one window through cua-driver."""
 
@@ -542,7 +554,19 @@ class Executor:
 
     async def _retype(self, c: ActionCandidate, snap: Snapshot, route: list[str]) -> _Outcome:
         # Some web fields ignore an AXValue write, so the text is retyped as a person would.
-        target = _target(c)
+        # On retry the original token may already be obsolete. Resolve before sending even the first key.
+        initial = _resolve_web_field(snap, _target(c))
+        if initial is None:
+            return _Outcome(ok=False, code="target_gone", detail="the web field is no longer available; observe again")
+        target = initial
+
+        def rebind(fresh: Snapshot, previous: UINode) -> UINode | None:
+            # The remaining selection keys and the text must also use the refreshed token.
+            nonlocal target
+            current = _resolve_web_field(fresh, previous)
+            if current is not None:
+                target = current
+            return current
 
         async def key(k: str, modifiers: Sequence[str] = ()) -> _Outcome:
             mods = list(modifiers)
@@ -553,6 +577,7 @@ class Executor:
                 lambda token: _PressKeyArgs(
                     pid=snap.pid, window_id=snap.window_id, element_token=token, key=k, modifiers=mods
                 ),
+                resolve=rebind,
             )
 
         # Select the whole text: End then Shift+Home in a one-line field, Cmd+Down then Shift+Cmd+Up in a text area.
@@ -564,8 +589,7 @@ class Executor:
         text = c.text if c.text is not None else ""
         # Each key costs about a second in cua-driver, and a field read as empty has nothing to select. The field is
         # read from `snap`: on a second try it may hold part of the text typed the first time.
-        now = _resolve(snap, target)
-        if text and now is not None and now.exact and not (now.raw_value if now.raw_value is not None else now.value):
+        if text and target.exact and not (target.raw_value if target.raw_value is not None else target.value):
             keys = ()
         for k, mods in keys:
             r = await key(k, mods)
@@ -574,11 +598,22 @@ class Executor:
         if not text:
             return await key("delete")
         return await self._with_rebind(
-            target, route, "type_text", lambda token: _TypeTextArgs(pid=snap.pid, element_token=token, text=text)
+            target,
+            route,
+            "type_text",
+            lambda token: _TypeTextArgs(pid=snap.pid, element_token=token, text=text),
+            resolve=rebind,
         )
 
     async def _with_rebind(
-        self, node: UINode, route: list[str], tool: str, args: _ArgsFor, *, allow_destructive: bool = False
+        self,
+        node: UINode,
+        route: list[str],
+        tool: str,
+        args: _ArgsFor,
+        *,
+        allow_destructive: bool = False,
+        resolve: Callable[[Snapshot, UINode], UINode | None] = _resolve,
     ) -> _Outcome:
         route.append(tool)
         r = await self._driver.call(tool, args(node.token))
@@ -586,7 +621,7 @@ class Executor:
             if is_ambiguous_key(node.key):
                 return _Outcome(ok=False, code="target_gone", detail="ambiguous target token expired; observe again")
             fresh = await self._reobserve()
-            again = _resolve(fresh, node)
+            again = resolve(fresh, node)
             if again is None:
                 return _Outcome(ok=False, code="target_gone", detail=f"could not rebind {node.key}")
             if tool == "click" and not allow_destructive and is_destructive_control(again, control_context(fresh)):
@@ -674,11 +709,6 @@ def _chain(by_index: Mapping[int, UINode], index: int | None) -> Iterator[UINode
         seen.add(cur.index)
         yield cur
         cur = by_index.get(cur.parent if cur.parent is not None else -1)
-
-
-def _resolve(snap: Snapshot, target: UINode) -> UINode | None:
-    matches = [n for n in snap.nodes if n.key == target.key and n.enabled]
-    return matches[0] if len(matches) == 1 else None
 
 
 def _confirmation() -> _Outcome:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -490,3 +491,36 @@ async def test_a_snapshot_that_fails_while_the_page_settles_keeps_the_step_done(
     out = await act_tool(session, {"pid": 1, "instruction": "open tag management", "candidateId": manage.id})
     assert out["status"] == "done"
     assert out["verification"] == {"snapshots": 1}
+
+
+@pytest.mark.parametrize("change", ["gone", "disabled", "no_token", "ambiguous", "outside_web"])
+async def test_web_retry_stops_when_the_field_is_no_longer_available(tmp_path: Path, change: str) -> None:
+    before, after = text_window("120"), text_window("12")
+    field = after.nodes[-1]
+    if change == "gone":
+        after.nodes.pop()
+    elif change == "disabled":
+        field.enabled = False
+    elif change == "no_token":
+        field.token = ""
+    elif change == "ambiguous":
+        after.nodes.append(replace(field, index=3, token=field.token + "-other"))
+    else:
+        field.parent = None
+    session = FakeSession([before, after], cache=tmp_path)
+    action = first(build_candidates(before, BuildOptions(list_text_kinds=True)), "set_value")
+    out = await act_tool(session, {"pid": 1, "instruction": "seats", "candidateId": action.id, "text": "9"})
+    assert session.fake_driver.tools == ["press_key", "press_key", "type_text"]
+    assert (out["status"], out["code"]) == ("failed", "target_gone")
+    assert out["message"] == "the web field is no longer available; observe again"
+
+
+async def test_web_retry_uses_the_new_token_for_every_key(tmp_path: Path) -> None:
+    before, after = text_window(""), text_window("1")
+    after.nodes[-1].token += "-fresh"
+    fresh = after.nodes[-1].token
+    session = FakeSession([before, after], cache=tmp_path)
+    action = first(build_candidates(before, BuildOptions(list_text_kinds=True)), "set_value")
+    out = await act_tool(session, {"pid": 1, "instruction": "seats", "candidateId": action.id, "text": "12"})
+    assert out["status"] == "mismatch"
+    assert [args["element_token"] for _, args in session.calls] == [before.nodes[-1].token, fresh, fresh, fresh]

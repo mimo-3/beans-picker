@@ -26,6 +26,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Recheck the web field before retrying text replacement. Use its current token or stop with
+  `target_gone` if the field is no longer uniquely available.
 - Refuse launch files and bundle/package directories (any extension or Contents/Info.plist),
   unsafe app names/bundle ids and option-like inputs; local refusals use `bad_path` with
   "only plain folders can be opened; files and bundles are refused".
