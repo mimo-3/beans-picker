@@ -542,7 +542,10 @@ class Executor:
 
     async def _retype(self, c: ActionCandidate, snap: Snapshot, route: list[str]) -> _Outcome:
         # Some web fields ignore an AXValue write, so the text is retyped as a person would.
-        target = _target(c)
+        # On retry the original token may already be obsolete. Resolve before sending even the first key.
+        target = _resolve(snap, _target(c))
+        if target is None or not target.token or not in_web_area(snap, target):
+            return _Outcome(ok=False, code="target_gone", detail="the web field is no longer available; observe again")
 
         async def key(k: str, modifiers: Sequence[str] = ()) -> _Outcome:
             mods = list(modifiers)
@@ -564,8 +567,7 @@ class Executor:
         text = c.text if c.text is not None else ""
         # Each key costs about a second in cua-driver, and a field read as empty has nothing to select. The field is
         # read from `snap`: on a second try it may hold part of the text typed the first time.
-        now = _resolve(snap, target)
-        if text and now is not None and now.exact and not (now.raw_value if now.raw_value is not None else now.value):
+        if text and target.exact and not (target.raw_value if target.raw_value is not None else target.value):
             keys = ()
         for k, mods in keys:
             r = await key(k, mods)
