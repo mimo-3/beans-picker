@@ -43,6 +43,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `extract` now accepts a current control `candidateId` from `observe` to read that element locally from
+  a fresh snapshot without calling Jev or performing an action.
 - Benchmark harness selection for Claude Code, Codex CLI and OpenCode v2, with isolated MCP
   configuration, per-harness stream metrics and harness/model summary groups. Run records now
   include `harness` immediately before `model`; summaries treat older records as Claude Code.
