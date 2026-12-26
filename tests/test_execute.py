@@ -718,3 +718,25 @@ async def test_other_key_refusals_are_not_retried_in_the_foreground() -> None:
     r = await ex.execute(cand("key", keys=["return"]), WIN, allow_destructive=True)
     assert r.route == ["press_key"]
     assert driver.tools == ["press_key"]
+
+
+@pytest.mark.parametrize("tool", ["press_key", "type_text"])
+@pytest.mark.parametrize("change", ["no_token", "outside_web", "available"])
+async def test_retyping_rechecks_a_web_field_after_a_stale_token(tool: str, change: str) -> None:
+    fresh = replace(QTY, token=QTY.token + "-new")
+    if change == "no_token":
+        fresh.token = ""
+    elif change == "outside_web":
+        fresh.parent = None
+    driver = CallDriver({tool: [STALE, ok()]})
+    ex, _ = executor(driver, snap([WEB, fresh]))
+    result = await ex.retype_field(cand("set_value", QTY, text="7"), ORDER)
+    calls = [args["element_token"] for name, args in driver.calls if name == tool]
+    if change == "available":
+        assert result.ok
+        sent = [args["element_token"] for _, args in driver.calls]
+        assert sent == ([QTY.token] + [fresh.token] * 3 if tool == "press_key" else [QTY.token] * 3 + [fresh.token])
+    else:
+        assert not result.ok
+        assert result.code == "target_gone"
+        assert calls == [QTY.token]
