@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import replace
+from itertools import product
 
 from beans_picker._json import quote
 from beans_picker._text import trim
@@ -35,6 +36,33 @@ class TestExpectedText:
         assert ok("acb") is True
         assert ok("ab") is False
         assert ok("abcb") is False
+
+    def test_type_into_matches_every_possible_split_on_short_repeated_inputs(self) -> None:
+        words = ["".join(chars) for length in range(4) for chars in product("ab", repeat=length)]
+        for was, text in product(words, repeat=2):
+            ok = expected_text("type_into", was, text)
+            assert ok is not None
+            valid = {was[:i] + text + was[i:] for i in range(len(was) + 1)}
+            for chars in product("ab", repeat=len(was) + len(text)):
+                now = "".join(chars)
+                assert ok(now) == (now in valid), (was, text, now)
+
+    def test_type_into_accepts_only_utf16_unit_boundaries(self) -> None:
+        ok = expected_text("type_into", "😀", "x")
+        assert ok is not None
+        assert ok("\ud83dx\ude00")
+        assert not ok("\ud83dx\ude01")
+        # The bytes of U+0102 start at byte 1, between units, in the proposed result.
+        ok = expected_text("type_into", "\u0403", "\u0102")
+        assert ok is not None
+        assert not ok("\u0203\u0401")
+
+    def test_type_into_at_the_end_of_a_long_document(self) -> None:
+        was = "abc " * 25_000
+        ok = expected_text("type_into", was, "🍵")
+        assert ok is not None
+        assert ok(was + "🍵")
+        assert not ok(was + "🍁")
 
 
 def with_area(s: Snapshot, value: str, exact: bool = True) -> Snapshot:

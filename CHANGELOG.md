@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Verify a `type_into` insertion in linear time, including in long fields with repeated text.
 - The target app coming to the front no longer stops a call. Each activation is recorded, the app
   in front before is put back, watching continues, and `act` (each step and the sequence), raw
   `driver`, the watched capabilities and `launch_app` report it in a `foreground` list
